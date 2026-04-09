@@ -1,0 +1,9 @@
+demo/
+model/
+Telegram Desktop/
+Lib/
+site-packages/
+venv/
+*.pt
+*.pth
+__pycache__/

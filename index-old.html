@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SayQL — NL → SQL</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+
+/* ═══════════════════════════════════════════
+   RESET
+═══════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root{
+--bg:       #fdf7f8;
+--surface:  #ffffff;
+--panel:    #f7eef0;
+--border:   #e8c8ce;
+--border2:  #ce8fa0;
+--accent:   #880e4f;
+--accent2:  #e91e8c;
+--teal:     #5c6bc0;
+--amber:    #f9a825;
+--red:      #c62828;
+--green:    #2e7d32;
+--text:     #3d1020;
+--muted:    #a06070;
+--faint:    #f2dde1;
+--fh:       'Syne', sans-serif;
+--fb:       'DM Sans', sans-serif;
+--fm:       'JetBrains Mono', monospace;
+}
+
+html { height: 100%; overflow: hidden; }
+body {
+  height: 100%; overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--fb);
+}
+
+#app {
+  display: grid;
+  grid-template-rows: 56px 1fr;
+  grid-template-columns: 280px 1fr 260px;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  position: relative; z-index: 1;
+}
+
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(58,158,106,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(58,158,106,0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+
+/* ── TOPBAR ── */
+#topbar {
+  grid-column: 1 / -1; grid-row: 1;
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 24px;
+  background: rgba(242,250,244,0.97);
+  border-bottom: 1px solid var(--border);
+  z-index: 50;
+}
+.logo {
+  font-family: var(--fh); font-size: 1.2rem; font-weight: 800;
+  display: flex; align-items: center; gap: 9px;
+}
+.logo-icon {
+  width: 28px; height: 28px;
+  background: linear-gradient(135deg, var(--accent), var(--teal));
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center; font-size: 0.8rem;
+}
+.topbar-pill {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 10px;
+}
+
+
+.status-pill {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--faint); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 13px;
+  font-size: 0.72rem; font-family: var(--fm); color: var(--muted);
+}
+.dot {
+  width: 7px; height: 7px; background: var(--green);
+  border-radius: 50%; animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.3} }
+
+/* ── SIDEBAR ── */
+#sidebar {
+  grid-column: 1; grid-row: 2;
+  height: 100%;
+  overflow-y: auto; overflow-x: hidden;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+#sidebar::-webkit-scrollbar { width: 3px; }
+#sidebar::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+/* ── RIGHT SIDEBAR (History) ── */
+#history-sidebar {
+  grid-column: 3; grid-row: 2;
+  height: 100%;
+  overflow-y: auto; overflow-x: hidden;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+#history-sidebar::-webkit-scrollbar { width: 3px; }
+#history-sidebar::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+/* ── MAIN PANEL ── */
+#main {
+  grid-column: 2; grid-row: 2;
+  height: 100%;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+
+#query-strip {
+  flex: 0 0 auto;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+#results-area {
+  flex: 1 1 0; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  padding: 20px 22px 30px;
+}
+#results-area::-webkit-scrollbar { width: 6px; }
+#results-area::-webkit-scrollbar-track { background: transparent; }
+#results-area::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 6px; }
+
+/* ── SIDEBAR WIDGETS ── */
+.sec-lbl {
+  font-family: var(--fh); font-size: 0.63rem; font-weight: 700;
+  letter-spacing: 2px; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 9px;
+}
+
+.watch-panel {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 13px; display: flex; flex-direction: column; gap: 8px;
+}
+.watch-status-row { display: flex; align-items: center; gap: 8px; }
+.watch-dot {
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  background: var(--muted); transition: background 0.4s;
+}
+.watch-dot.connected  { background: var(--green); animation: pulse 2s infinite; }
+.watch-dot.waiting    { background: var(--amber); animation: pulse 1s infinite; }
+.watch-dot.error      { background: var(--red); }
+.watch-status-text    { font-size: 0.72rem; font-family: var(--fm); color: var(--muted); }
+.watch-status-text.connected { color: var(--green); }
+.watch-status-text.error     { color: var(--red); }
+.watch-fname {
+  font-size: 0.72rem; font-family: var(--fm); color: var(--teal);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none;
+}
+.watch-dir-row {
+  font-size: 0.65rem; font-family: var(--fm); color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.btn-refresh {
+  width: 100%; background: var(--faint); border: 1px solid var(--border);
+  border-radius: 7px; color: var(--muted); font-family: var(--fb); font-size: 0.72rem;
+  padding: 6px; cursor: pointer; transition: all 0.18s; margin-top: 4px;
+}
+.btn-refresh:hover { background: var(--border); color: var(--text); }
+
+/* ── HISTORY PANEL ── */
+.history-list {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.history-empty {
+  font-size: 0.72rem; color: var(--muted); text-align: center;
+  padding: 14px 0; font-style: italic;
+}
+.history-item {
+  display: flex; align-items: flex-start; gap: 7px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px;
+  cursor: pointer; transition: all 0.18s;
+}
+.history-item:hover {
+  background: var(--faint); border-color: var(--border2);
+}
+.history-item-inner { flex: 1; min-width: 0; }
+.history-q {
+  font-size: 0.72rem; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.4;
+}
+.history-meta {
+  font-size: 0.62rem; color: var(--muted); font-family: var(--fm);
+  margin-top: 2px; display: flex; align-items: center; gap: 5px;
+}
+.history-num {
+  flex-shrink: 0;
+  background: rgba(136,14,79,0.1); border: 1px solid rgba(136,14,79,0.2);
+  color: var(--accent); border-radius: 4px;
+  font-size: 0.58rem; font-family: var(--fm); font-weight: 700;
+  padding: 1px 5px; margin-top: 1px;
+}
+.history-clear {
+  width: 100%; background: transparent; border: 1px dashed var(--border);
+  border-radius: 7px; color: var(--muted); font-family: var(--fb); font-size: 0.68rem;
+  padding: 5px; cursor: pointer; transition: all 0.18s; margin-top: 4px;
+}
+.history-clear:hover { background: var(--faint); color: var(--red); border-color: var(--red); }
+
+/* ── SCHEMA TREE ── */
+.stree { display: flex; flex-direction: column; gap: 5px; }
+.stbl { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.stbl-hdr {
+  display: flex; align-items: center; gap: 6px; padding: 8px 11px;
+  cursor: pointer; font-size: 0.78rem; font-weight: 600;
+  font-family: var(--fm); color: var(--teal);
+}
+.stbl-hdr .cnt {
+  margin-left: auto; font-size: 0.63rem;
+  background: rgba(58,158,106,0.12); border: 1px solid rgba(58,158,106,0.25);
+  color: var(--accent); border-radius: 999px; padding: 1px 7px;
+}
+.stbl-cols { padding: 0 11px 9px; display: none; flex-direction: column; gap: 3px; }
+.stbl-cols.open { display: flex; }
+.stbl-col { display: flex; align-items: center; gap: 5px; font-size: 0.7rem; font-family: var(--fm); color: var(--muted); }
+.stbl-col .cn { color: var(--text); }
+.stbl-col .ct { background: var(--faint); border-radius: 3px; padding: 1px 4px; font-size: 0.62rem; }
+.b-pk { background: rgba(212,136,58,0.18); color: #a06020; border-radius: 3px; padding: 1px 4px; font-size: 0.58rem; font-weight:700; }
+.b-fk { background: rgba(58,158,106,0.15); color: var(--accent); border-radius: 3px; padding: 1px 4px; font-size: 0.58rem; }
+
+/* ── QUERY STRIP ── */
+.q-lbl {
+  font-family: var(--fh); font-size: 0.63rem; font-weight: 700;
+  letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 9px;
+}
+.q-box { display: flex; gap: 9px; align-items: flex-end; }
+.q-wrap { flex: 1; position: relative; }
+.q-pfx {
+  position: absolute; left: 11px; top: 12px;
+  color: var(--accent); font-family: var(--fm); font-size: 0.88rem; pointer-events: none;
+}
+#question {
+  width: 100%; background: var(--panel); border: 1.5px solid var(--border);
+  border-radius: 9px; padding: 11px 40px 11px 28px;
+  color: var(--text); font-family: var(--fb); font-size: 0.88rem;
+  resize: none; outline: none; line-height: 1.5;
+  min-height: 48px; max-height: 110px; overflow-y: auto;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+#question:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(58,158,106,0.15); }
+#question::placeholder { color: var(--muted); }
+
+/* ── MIC BUTTON ── */
+#mic-btn {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); padding: 4px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  transition: color 0.2s, background 0.2s; z-index: 2;
+}
+#mic-btn:hover { color: var(--accent); background: rgba(58,158,106,0.12); }
+#mic-btn.recording { color: var(--red); animation: micPulse 1s infinite; }
+#mic-btn svg { width: 18px; height: 18px; display: block; }
+@keyframes micPulse { 0%,100%{filter:drop-shadow(0 0 0 rgba(224,112,112,0.6))} 50%{filter:drop-shadow(0 0 5px rgba(224,112,112,0.8))} }
+
+.btn-run {
+  height: 48px; min-width: 108px;
+  background: linear-gradient(135deg, #5dbf8a, #3a9e6a);
+  border: none; border-radius: 9px; color: #0d2b1a;
+  font-family: var(--fh); font-size: 0.86rem; font-weight: 700;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+  transition: all 0.2s;
+}
+.btn-run:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(58,158,106,0.4); }
+.btn-run:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.chip {
+  background: var(--faint); border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 11px; font-size: 0.7rem; color: var(--muted);
+  cursor: pointer; transition: all 0.18s; white-space: nowrap;
+}
+.chip:hover { background: rgba(58,158,106,0.12); border-color: var(--accent); color: var(--accent); }
+
+/* ── PLACEHOLDER ── */
+#placeholder {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 13px; text-align: center; padding: 60px 40px; color: var(--muted);
+}
+#placeholder .ico { font-size: 2.8rem; opacity: 0.22; }
+#placeholder h3 { font-family: var(--fh); font-size: 0.95rem; color: var(--text); opacity: 0.28; }
+#placeholder p  { font-size: 0.8rem; opacity: 0.42; max-width: 280px; line-height: 1.6; }
+
+/* ── RESULT CARD ── */
+.result-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  animation: slideIn 0.22s ease;
+}
+@keyframes slideIn { from{opacity:0;transform:translateY(7px)} to{opacity:1;transform:translateY(0)} }
+
+.card-hdr {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 13px 17px; background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  border-radius: 13px 13px 0 0;
+}
+.q-badge {
+  background: rgba(58,158,106,0.15); border: 1px solid rgba(58,158,106,0.3);
+  color: var(--accent); border-radius: 5px; padding: 2px 7px;
+  font-size: 0.63rem; font-weight: 700; white-space: nowrap; margin-top: 2px;
+}
+.q-text { font-size: 0.86rem; color: var(--text); line-height: 1.4; }
+
+.sql-wrap { padding: 13px 17px; border-bottom: 1px solid var(--border); }
+.sql-lbl {
+  font-size: 0.63rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 7px; display: flex; align-items: center; gap: 7px;
+}
+.sql-lbl::after { content:''; flex:1; height:1px; background: var(--border); }
+.sql-code {
+  background: #0d2b1a; border: 1px solid var(--border); border-radius: 8px;
+  padding: 13px; font-family: var(--fm); font-size: 0.78rem;
+  line-height: 1.7; color: #d0f0dc; position: relative;
+  overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+}
+.sql-code .kw  { color: #86efb8; font-weight: 500; }
+.sql-code .str { color: #fde68a; }
+.sql-code .num { color: #a5f3c0; }
+
+.copy-btn {
+  position: absolute; top: 7px; right: 7px;
+  background: var(--faint); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--muted); font-family: var(--fm); font-size: 0.63rem;
+  padding: 3px 8px; cursor: pointer; transition: all 0.18s;
+}
+.copy-btn:hover { background: var(--border); color: var(--text); }
+
+.cursor {
+  display: inline-block; width: 2px; height: 13px;
+  background: var(--accent); margin-left: 2px;
+  vertical-align: middle; animation: blink 0.8s infinite;
+}
+@keyframes blink { 0%,100%{opacity:1}50%{opacity:0} }
+
+.status-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 17px; border-bottom: 1px solid var(--border); font-size: 0.73rem;
+}
+.s-ok {
+  border-radius: 999px; padding: 3px 11px; font-weight: 600;
+  background: rgba(72,187,120,0.15); border: 1px solid rgba(72,187,120,0.35); color: #276843;
+}
+.s-err {
+  border-radius: 999px; padding: 3px 11px; font-weight: 600;
+  background: rgba(224,112,112,0.12); border: 1px solid rgba(224,112,112,0.3); color: #b04040;
+}
+.s-time { margin-left: auto; color: var(--muted); }
+
+.tbl-section { padding: 14px 17px 0; }
+
+.tbl-scroll {
+  width: 100%; max-height: 420px;
+  overflow-y: auto; overflow-x: auto;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+}
+.tbl-scroll::-webkit-scrollbar        { width: 9px; height: 9px; }
+.tbl-scroll::-webkit-scrollbar-track  { background: var(--panel); }
+.tbl-scroll::-webkit-scrollbar-thumb  { background: #a8d4b0; border-radius: 6px; border: 2px solid var(--panel); }
+.tbl-scroll::-webkit-scrollbar-corner { background: var(--panel); }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.77rem; font-family: var(--fm); }
+
+thead th {
+  position: sticky; top: 0; z-index: 3;
+  background: #d8f0e0;
+  padding: 10px 13px; text-align: left;
+  color: var(--accent); font-size: 0.67rem; font-weight: 600; letter-spacing: 0.4px;
+  white-space: nowrap;
+  border-bottom: 2px solid var(--accent);
+  box-shadow: 0 2px 4px rgba(58,158,106,0.1);
+}
+
+tbody tr { border-bottom: 1px solid var(--faint); transition: background 0.1s; }
+tbody tr:nth-child(even) { background: rgba(58,158,106,0.03); }
+tbody tr:hover { background: rgba(58,158,106,0.08); }
+tbody tr:last-child { border-bottom: none; }
+tbody td {
+  padding: 8px 13px; color: var(--text);
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.null-val { color: var(--muted); font-style: italic; }
+.num-val  { color: var(--amber); }
+
+.row-count {
+  padding: 7px 17px;
+  font-size: 0.68rem; color: var(--muted); font-family: var(--fm);
+  border-top: 1px solid var(--faint);
+  display: flex; align-items: center; gap: 8px;
+}
+.row-count::before { content: '↕'; color: var(--accent); font-size: 0.75rem; }
+
+.dl-row { padding: 10px 17px 14px; display: flex; justify-content: flex-end; }
+.btn-dl {
+  background: transparent; border: 1px solid var(--border); border-radius: 7px;
+  color: var(--muted); font-family: var(--fb); font-size: 0.73rem;
+  padding: 6px 13px; cursor: pointer; transition: all 0.18s;
+  display: flex; align-items: center; gap: 5px;
+}
+.btn-dl:hover { background: var(--faint); color: var(--text); border-color: var(--border2); }
+
+.err-msg {
+  padding: 10px 17px; background: rgba(224,112,112,0.07);
+  border-top: 1px solid rgba(224,112,112,0.2);
+  color: var(--red); font-family: var(--fm); font-size: 0.76rem;
+  border-radius: 0 0 13px 13px;
+}
+
+.spinner {
+  width: 14px; height: 14px;
+  border: 2px solid rgba(13,43,26,0.2); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.65s linear infinite; display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- TOPBAR -->
+  <header id="topbar">
+    <div class="logo">
+      <div class="logo-icon">⚡</div>
+      <span>Say<span style="color:var(--accent)">QL</span></span>
+    </div>
+    <span style="font-size:0.72rem;color:var(--muted);font-family:var(--fm);margin-left:10px;">
+      Natural Language → SQL
+    </span>
+    <div class="topbar-pill">
+      <!-- Status pill -->
+      <div class="status-pill">
+        <span class="dot"></span>
+        <span id="model-label">deepseek-coder:1.3b</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar">
+
+    <!-- Database -->
+    <div>
+      <div class="sec-lbl">Database</div>
+      <div class="watch-panel" id="watch-panel">
+        <div class="watch-status-row">
+          <span class="watch-dot" id="watch-dot"></span>
+          <span class="watch-status-text" id="watch-status-text">Connecting…</span>
+        </div>
+        <div class="watch-fname" id="watch-fname"></div>
+        <div class="watch-dir-row" id="watch-dir-row"></div>
+        <button class="btn-refresh" id="refresh-btn" onclick="lastChanged=0;pollStatus()" title="Re-poll the watch folder for the latest SQLite file">
+          ↺ Refresh DB
+        </button>
+      </div>
+    </div>
+
+    <!-- Schema -->
+    <div>
+      <div class="sec-lbl">Schema</div>
+      <div class="stree" id="schema-tree">
+        <div style="font-size:0.72rem;color:var(--muted);text-align:center;padding:18px 0;">
+          Waiting for SQLite file in watched folder…
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- RIGHT SIDEBAR — History -->
+  <aside id="history-sidebar">
+    <div class="sec-lbl">History</div>
+    <div class="history-list" id="history-list">
+      <div class="history-empty">No queries yet</div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <div id="main">
+
+    <div id="query-strip">
+      <div class="q-lbl">Ask in plain English</div>
+      <div class="q-box">
+        <div class="q-wrap">
+          <span class="q-pfx">›</span>
+          <textarea id="question" rows="2"
+            placeholder="Ask something..."></textarea>
+          <button id="mic-btn" onclick="toggleMic()" title="Speak your question">
+            <svg id="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="11" rx="3"/>
+              <path d="M5 10a7 7 0 0 0 14 0"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+              <line x1="8" y1="22" x2="16" y2="22"/>
+            </svg>
+          </button>
+        </div>
+        <button class="btn-run" id="run-btn" onclick="runQuery()">
+          <span id="run-icon">⚡</span>
+          <span id="run-lbl">Generate</span>
+        </button>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div id="results-area">
+      <div id="placeholder">
+        <div class="ico">🧠</div>
+        <h3>SayQL is ready</h3>
+        <p>Upload a SQLite database, ask a question — AI converts it to SQL and runs it instantly.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8000';
+let dbLoaded = false;
+let qCount   = 0;
+
+/* ── HISTORY ── */
+let queryHistory = []; // [{num, question, model, time}]
+
+function addToHistory(num, question, model) {
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  queryHistory.unshift({ num, question, model, time: timeStr });
+  renderHistory();
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  if (!queryHistory.length) {
+    el.innerHTML = '<div class="history-empty">No queries yet</div>';
+    return;
+  }
+  el.innerHTML = queryHistory.map((h, i) => `
+    <div class="history-item" onclick="replayHistory(${i})" title="${escH(h.question)}">
+      <span class="history-num">Q${h.num}</span>
+      <div class="history-item-inner">
+        <div class="history-q">${escH(h.question)}</div>
+        <div class="history-meta">
+          <span>${h.model}</span>
+          <span>·</span>
+          <span>${h.time}</span>
+        </div>
+      </div>
+    </div>`).join('') +
+    `<button class="history-clear" onclick="clearHistory()">✕ Clear history</button>`;
+}
+
+function replayHistory(idx) {
+  const h = queryHistory[idx];
+  if (!h) return;
+  document.getElementById('question').value = h.question;
+  document.getElementById('question').focus();
+}
+
+function clearHistory() {
+  queryHistory = [];
+  renderHistory();
+}
+
+
+/* ── CHIPS ── */
+function setChips(list) {
+  document.getElementById('chips').innerHTML =
+    list.map(q => `<div class="chip" onclick="useChip(this)">${q}</div>`).join('');
+}
+setChips(['List 10 rows from the first table', 'Show all tables', 'Count rows in each table']);
+function useChip(el) {
+  document.getElementById('question').value = el.textContent;
+  document.getElementById('question').focus();
+}
+
+/* ── AUTO-WATCH POLLING ── */
+let lastChanged = 0;
+let currentDbFilename = null;
+
+function setWatchStatus(state, text) {
+  const dot = document.getElementById('watch-dot');
+  const txt = document.getElementById('watch-status-text');
+  dot.className = 'watch-dot ' + state;
+  txt.className = 'watch-status-text ' + state;
+  txt.textContent = text;
+}
+
+async function pollStatus() {
+  try {
+    const res  = await fetch(`${API}/status`);
+    if (!res.ok) { setWatchStatus('error', 'Backend unreachable'); return; }
+    const data = await res.json();
+
+    if (data.watch_dir) {
+      document.getElementById('watch-dir-row').textContent = '👁 ' + data.watch_dir;
+    }
+
+    if (data.connected) {
+      setWatchStatus('connected', `Connected · ${data.table_count} table${data.table_count !== 1 ? 's' : ''}`);
+      const fnameEl = document.getElementById('watch-fname');
+      fnameEl.style.display = 'block';
+      fnameEl.textContent   = '🗄 ' + data.filename;
+
+      if (data.last_changed > lastChanged) {
+        const isNewDb = currentDbFilename !== null && currentDbFilename !== data.filename;
+        lastChanged        = data.last_changed;
+        currentDbFilename  = data.filename;
+        dbLoaded           = true;
+
+        const sr = await fetch(`${API}/schema`);
+        if (sr.ok) {
+          const schema = await sr.json();
+          renderSchema(schema);
+          const tables = Object.keys(schema);
+          if (tables.length) {
+            const t = tables[0];
+            setChips([
+              `Show all rows in ${t}`,
+              `How many rows are in ${t}?`,
+              `Show first 5 rows from ${t}`,
+            ]);
+          }
+
+          if (isNewDb) {
+            const area = document.getElementById('results-area');
+            area.innerHTML = `
+              <div id="placeholder">
+                <div class="ico">🔄</div>
+                <h3>New database loaded: ${escH(data.filename)}</h3>
+                <p>Ask a question about the new database to get started.</p>
+              </div>`;
+            qCount = 0;
+          }
+
+          const tree = document.getElementById('schema-tree');
+          tree.style.transition = 'opacity 0.2s';
+          tree.style.opacity = '0.4';
+          setTimeout(() => { tree.style.opacity = '1'; }, 220);
+        }
+      }
+    } else {
+      setWatchStatus('waiting', 'Waiting for a SQLite file…');
+      document.getElementById('watch-fname').style.display = 'none';
+      dbLoaded = false;
+      currentDbFilename = null;
+    }
+  } catch (e) {
+    setWatchStatus('error', 'Backend offline');
+  }
+}
+
+pollStatus();
+setInterval(pollStatus, 2000);
+
+/* ── SCHEMA RENDER ── */
+function renderSchema(schema) {
+  const tree = document.getElementById('schema-tree');
+  const entries = Object.entries(schema);
+  if (!entries.length) {
+    tree.innerHTML = '<div style="font-size:0.72rem;color:var(--muted);text-align:center;padding:14px 0">No tables found</div>';
+    return;
+  }
+
+  const openTables = new Set(
+    [...tree.querySelectorAll('.stbl-cols.open')]
+      .map(el => el.closest('.stbl').querySelector('.stbl-hdr span:nth-child(2)').textContent)
+  );
+
+  tree.innerHTML = entries.map(([name, info]) => `
+    <div class="stbl">
+      <div class="stbl-hdr" onclick="this.nextElementSibling.classList.toggle('open')">
+        <span>⊞</span><span>${name}</span>
+        <span class="cnt">${info.row_count.toLocaleString()}</span>
+      </div>
+      <div class="stbl-cols${openTables.has(name) ? ' open' : ''}">
+        ${info.columns.map(col => {
+          const pk = col.pk ? '<span class="b-pk">PK</span>' : '';
+          const fk = info.foreign_keys.some(f => f.from_col === col.name) ? '<span class="b-fk">FK</span>' : '';
+          return `<div class="stbl-col">
+            <span class="cn">${col.name}</span>
+            <span class="ct">${col.type || 'ANY'}</span>${pk}${fk}
+          </div>`;
+        }).join('')}
+        ${info.foreign_keys.map(fk => `
+          <div class="stbl-col" style="color:var(--accent);font-size:0.63rem;">
+            ↗ ${fk.from_col} → ${fk.to_table}.${fk.to_col}
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+/* ── SQL HIGHLIGHT ── */
+function hlSQL(sql) {
+  const kws = ['SELECT','FROM','WHERE','JOIN','INNER','LEFT','RIGHT','OUTER','ON',
+    'GROUP','BY','ORDER','HAVING','LIMIT','OFFSET','AS','AND','OR','NOT','IN','IS',
+    'NULL','DISTINCT','COUNT','SUM','AVG','MAX','MIN','INSERT','UPDATE','DELETE',
+    'CREATE','TABLE','DROP','WITH','UNION','ALL','BETWEEN','LIKE','EXISTS',
+    'CASE','WHEN','THEN','ELSE','END'];
+  let o = sql.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  o = o.replace(/'([^']*)'/g, "<span class='str'>'$1'</span>");
+  o = o.replace(/\b(\d+(\.\d+)?)\b/g, "<span class='num'>$1</span>");
+  kws.forEach(k => { o = o.replace(new RegExp(`\\b(${k})\\b`, 'gi'), "<span class='kw'>$1</span>"); });
+  return o;
+}
+
+/* ── RUN QUERY ── */
+async function runQuery() {
+  const question = document.getElementById('question').value.trim();
+  if (!question) return;
+
+  const model = 'deepseek-coder:1.3b';
+  document.getElementById('model-label').textContent = model;
+
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  document.getElementById('run-icon').innerHTML = '<div class="spinner"></div>';
+  document.getElementById('run-lbl').textContent = 'Thinking…';
+  qCount++;
+
+  // Add to history immediately
+  addToHistory(qCount, question, model);
+
+  const area = document.getElementById('results-area');
+  area.innerHTML = `
+    <div class="result-card" id="rcard">
+      <div class="card-hdr">
+        <span class="q-badge">Q${qCount}</span>
+        <span class="q-text">${escH(question)}</span>
+      </div>
+      <div class="sql-wrap">
+        <div class="sql-lbl">Generated SQL</div>
+        <div class="sql-code" id="sql-out"><span class="cursor"></span></div>
+      </div>
+      <div id="status-out"></div>
+      <div id="table-out"></div>
+      <div id="err-out"></div>
+    </div>`;
+
+  area.scrollTop = 0;
+
+  const sqlEl = document.getElementById('sql-out');
+  const t0 = Date.now();
+
+  try {
+    const res = await fetch(`${API}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, model }),
+    });
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', rawSql = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        let msg; try { msg = JSON.parse(line.slice(6)); } catch { continue; }
+
+        if (msg.type === 'token') {
+          rawSql += msg.token;
+          sqlEl.innerHTML = hlSQL(rawSql) + "<span class='cursor'></span>";
+        }
+
+        else if (msg.type === 'result') {
+          sqlEl.innerHTML = `<button class="copy-btn" id="cbtn">Copy</button>${hlSQL(msg.sql)}`;
+          document.getElementById('cbtn')._sql = msg.sql;
+          document.getElementById('cbtn').onclick = function () { copySQL(this); };
+
+          const elapsed = ((Date.now() - t0) / 1000).toFixed(2);
+          document.getElementById('status-out').innerHTML = `
+            <div class="status-row">
+              <span class="s-ok">✓ ${msg.count} row${msg.count !== 1 ? 's' : ''} returned</span>
+              <span class="s-time">${elapsed}s</span>
+            </div>`;
+
+          renderTable(msg.columns, msg.rows);
+        }
+
+        else if (msg.type === 'error') {
+          const fs = msg.sql || rawSql;
+          sqlEl.innerHTML = `<button class="copy-btn" id="cbtn">Copy</button>${hlSQL(fs)}`;
+          document.getElementById('cbtn')._sql = fs;
+          document.getElementById('cbtn').onclick = function () { copySQL(this); };
+
+          const elapsed = ((Date.now() - t0) / 1000).toFixed(2);
+          document.getElementById('status-out').innerHTML = `
+            <div class="status-row">
+              <span class="s-err">✗ SQL Error</span>
+              <span class="s-time">${elapsed}s</span>
+            </div>`;
+          document.getElementById('err-out').innerHTML =
+            `<div class="err-msg">⚠ ${escH(msg.message)}</div>`;
+        }
+
+        else if (msg.type === 'fatal') {
+          const hint = msg.message && msg.message.toLowerCase().includes('database')
+            ? ' — Use the sidebar to connect a SQLite file.' : '';
+          sqlEl.innerHTML = `<span style="color:var(--red)">⚠ ${escH(msg.message)}${hint}</span>`;
+        }
+      }
+    }
+  } catch (e) {
+    sqlEl.innerHTML = `<span style="color:var(--red)">Connection error: ${escH(e.message)}</span>`;
+  } finally {
+    btn.disabled = false;
+    document.getElementById('run-icon').textContent = '⚡';
+    document.getElementById('run-lbl').textContent = 'Generate';
+  }
+}
+
+/* ── RENDER TABLE ── */
+function renderTable(columns, rows) {
+  const el = document.getElementById('table-out');
+
+  if (!columns.length) {
+    el.innerHTML = '<div style="padding:12px 17px;font-size:0.78rem;color:var(--muted)">Query ran — no rows returned.</div>';
+    return;
+  }
+
+  const ths = columns.map(c => `<th>${escH(c)}</th>`).join('');
+  const trs = rows.map(row =>
+    '<tr>' + columns.map(c => {
+      const v = row[c];
+      if (v === null || v === undefined) return `<td><span class="null-val">NULL</span></td>`;
+      if (typeof v === 'number')         return `<td><span class="num-val">${v.toLocaleString()}</span></td>`;
+      return `<td title="${escA(String(v))}">${escH(String(v))}</td>`;
+    }).join('') + '</tr>'
+  ).join('');
+
+  el.innerHTML = `
+    <div class="tbl-section">
+      <div class="tbl-scroll">
+        <table>
+          <thead><tr>${ths}</tr></thead>
+          <tbody>${trs}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="row-count">${rows.length} row${rows.length !== 1 ? 's' : ''} · scroll inside the table to see all rows</div>
+    <div class="dl-row">
+      <button class="btn-dl" onclick="downloadCSV()">⬇ Download CSV</button>
+    </div>`;
+
+  window._csvData = { columns, rows };
+}
+
+/* ── CSV DOWNLOAD ── */
+function downloadCSV() {
+  if (!window._csvData) return;
+  const { columns, rows } = window._csvData;
+  const hdr  = columns.join(',');
+  const body = rows.map(row => columns.map(c => {
+    const v = row[c];
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return (s.includes(',') || s.includes('"')) ? `"${s.replace(/"/g, '""')}"` : s;
+  }).join(',')).join('\n');
+  const blob = new Blob([hdr + '\n' + body], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'result.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function copySQL(btn) {
+  navigator.clipboard.writeText(btn._sql || '').then(() => {
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+
+/* Ctrl+Enter shortcut */
+document.getElementById('question').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runQuery(); }
+});
+
+/* ── SPEECH RECOGNITION ── */
+let recognition = null;
+let isRecording = false;
+let micPermissionGranted = false;
+
+async function ensureMicPermission() {
+  if (micPermissionGranted) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(t => t.stop());
+    micPermissionGranted = true;
+    return true;
+  } catch (e) {
+    alert('Microphone access denied. Please allow mic access in your browser settings.');
+    return false;
+  }
+}
+
+const MIC_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="9" y="2" width="6" height="11" rx="3"/>
+  <path d="M5 10a7 7 0 0 0 14 0"/>
+  <line x1="12" y1="19" x2="12" y2="22"/>
+  <line x1="8" y1="22" x2="16" y2="22"/>
+</svg>`;
+
+const STOP_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+  <rect x="6" y="6" width="12" height="12" rx="2"/>
+</svg>`;
+
+async function toggleMic() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    alert('Speech recognition is not supported in this browser.\nPlease use Chrome or Edge.');
+    return;
+  }
+
+  if (isRecording) { recognition.stop(); return; }
+
+  const granted = await ensureMicPermission();
+  if (!granted) return;
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SpeechRecognition();
+  recognition.lang = 'en-US';
+  recognition.continuous = false;
+  recognition.interimResults = true;
+
+  const micBtn = document.getElementById('mic-btn');
+  const qEl    = document.getElementById('question');
+
+  recognition.onstart = () => {
+    isRecording = true;
+    micBtn.classList.add('recording');
+    micBtn.innerHTML = STOP_SVG;
+    qEl.placeholder = 'Listening…';
+  };
+
+  recognition.onresult = (e) => {
+    let interim = '', final = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      e.results[i].isFinal ? final += t : interim += t;
+    }
+    qEl.value = final || interim;
+  };
+
+  recognition.onend = () => {
+    isRecording = false;
+    micBtn.classList.remove('recording');
+    micBtn.innerHTML = MIC_SVG;
+    qEl.placeholder = 'Ask Something...';
+  };
+
+  recognition.onerror = (e) => {
+    isRecording = false;
+    micBtn.classList.remove('recording');
+    micBtn.innerHTML = MIC_SVG;
+    qEl.placeholder = 'e.g. Show all employees with salary greater than 80000…';
+    if (e.error !== 'aborted') alert('Mic error: ' + e.error);
+  };
+
+  recognition.start();
+}
+
+function escH(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escA(s) { return String(s).replace(/'/g, "\\'").replace(/\n/g, ' '); }
+</script>
+</body>
+</html>
